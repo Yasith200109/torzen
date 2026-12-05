@@ -1,0 +1,39 @@
+name: torzen
+
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  api:
+    <<: *hardening
+    image: ${TORZEN_API_IMAGE:-torzen-api:local}
+    build:
+      context: ..
+      dockerfile: docker/backend.Dockerfile
+    environment:
+      TORZEN_TRUST_PROXY: "true"
+      TORZEN_MAX_UPLOAD_BYTES: ${TORZEN_MAX_UPLOAD_BYTES:-4194304}
+      TORZEN_RATE_PER_SECOND: ${TORZEN_RATE_PER_SECOND:-5}
+      TORZEN_RATE_BURST: ${TORZEN_RATE_BURST:-20}
+    mem_limit: 256m
+    pids_limit: 128
+
+  web:
+    <<: *hardening
+    image: ${TORZEN_WEB_IMAGE:-torzen-web:local}
+    build:
+      context: ..
+      dockerfile: docker/frontend.Dockerfile
+    ports:
+      # Loopback only by default; terminate TLS in front of it.
+      - "${TORZEN_BIND:-127.0.0.1}:${TORZEN_PORT:-8080}:8080"
+    tmpfs: ["/tmp"]
+    mem_limit: 128m
+    depends_on:
+      api: { condition: service_healthy }

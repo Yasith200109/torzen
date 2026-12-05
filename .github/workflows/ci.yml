@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false # no third-party modules yet
+      - name: Check formatting
+        run: test -z "$(gofmt -l .)" || { gofmt -d .; exit 1; }
+      - run: go vet ./...
+      - run: go test -race -cover ./...
+      - run: go test -run '^$' -fuzz FuzzParse -fuzztime 20s ./internal/torrentfile
+      - run: go build -trimpath ./cmd/torzen-api
+      - name: Vulnerability scan
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install
+        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Dependency audit
+        run: npm audit --audit-level=high
+      - uses: actions/upload-artifact@v7
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 7
+      - name: Keep the resolved lockfile so it can be committed
+        uses: actions/upload-artifact@v7
+        with:
+          name: frontend-lockfile
+          path: frontend/package-lock.json
+          retention-days: 7
+
+  docker:
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build images and start the stack
+        run: docker compose -f deploy/docker-compose.yml up -d --build --wait
+      - name: Smoke test
+        run: |
+          curl -fsS http://127.0.0.1:8080/healthz
+          curl -fsS http://127.0.0.1:8080/ | grep -q TORZEN
+          curl -fsS -H 'Content-Type: application/json' \
+            -d '{"uri":"magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"}' \
+            http://127.0.0.1:8080/api/v1/inspect/magnet | grep -q infoHashV1
+      - name: Logs
+        if: failure()
+        run: docker compose -f deploy/docker-compose.yml logs
