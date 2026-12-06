@@ -9,8 +9,7 @@ cd frontend && npm install && npm run dev   # http://127.0.0.1:5173, proxies /ap
 
 Frontend checks: `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
 
-No `package-lock.json` is committed yet. Commit the one from the first successful
-`npm install` (CI uploads it as `frontend-lockfile`) so builds become reproducible.
+`frontend/package-lock.json` is committed; CI installs with `npm ci`. Refresh it with `npm install` after changing dependencies.
 
 ## Branches and releases
 
