@@ -1,4 +1,8 @@
 // Command torzen-api serves the TORZEN HTTP API.
+//
+//	torzen-api                      run the server
+//	torzen-api -healthcheck         probe a running server and exit
+//	torzen-api create-admin EMAIL   create an administrator (password from TORZEN_ADMIN_PASSWORD)
 package main
 
 import (
@@ -16,6 +20,10 @@ import (
 	"time"
 
 	"torzen/backend/internal/api"
+	"torzen/backend/internal/argon2id"
+	"torzen/backend/internal/auth"
+	"torzen/backend/internal/mail"
+	"torzen/backend/internal/pgstore"
 )
 
 var version = "dev"
@@ -25,14 +33,70 @@ func main() {
 	flag.Parse()
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	addr := env("TORZEN_ADDR", ":8080")
-	run := func() error { return serve(addr, log) }
-	if *healthcheck {
+	var run func() error
+	switch {
+	case *healthcheck:
 		run = func() error { return probe(addr) }
+	case flag.Arg(0) == "create-admin":
+		run = func() error { return createAdmin(log, flag.Arg(1)) }
+	default:
+		run = func() error { return serve(addr, log) }
 	}
 	if err := run(); err != nil {
 		log.Error("fatal", "error", err)
 		os.Exit(1)
 	}
+}
+
+// buildAuth connects to PostgreSQL, migrates, and wires the account service.
+func buildAuth(ctx context.Context, log *slog.Logger) (*auth.Service, *pgstore.Store, error) {
+	url := os.Getenv("TORZEN_DATABASE_URL")
+	if url == "" {
+		return nil, nil, nil
+	}
+	store, err := pgstore.Open(ctx, url)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := store.Migrate(ctx); err != nil {
+		store.Close()
+		return nil, nil, err
+	}
+	var mailer auth.Mailer = mail.Disabled{Log: log}
+	switch {
+	case os.Getenv("TORZEN_SMTP_ADDR") != "":
+		m, err := mail.NewSMTP(os.Getenv("TORZEN_SMTP_ADDR"), os.Getenv("TORZEN_SMTP_USER"), os.Getenv("TORZEN_SMTP_PASSWORD"), os.Getenv("TORZEN_SMTP_FROM"))
+		if err != nil {
+			store.Close()
+			return nil, nil, err
+		}
+		mailer = m
+	case os.Getenv("TORZEN_DEV_MAIL_LOG") == "true":
+		mailer = mail.Log{Log: log}
+	}
+	svc, err := auth.NewService(store, argon2id.New(4), mailer, env("TORZEN_PUBLIC_URL", "http://localhost:8080"), log)
+	if err != nil {
+		store.Close()
+		return nil, nil, err
+	}
+	return svc, store, nil
+}
+
+func createAdmin(log *slog.Logger, email string) error {
+	if email == "" || os.Getenv("TORZEN_ADMIN_PASSWORD") == "" || os.Getenv("TORZEN_DATABASE_URL") == "" {
+		return errors.New("usage: TORZEN_DATABASE_URL=… TORZEN_ADMIN_PASSWORD=… torzen-api create-admin EMAIL")
+	}
+	ctx := context.Background()
+	svc, store, err := buildAuth(ctx, log)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	if err := svc.CreateAdmin(ctx, email, os.Getenv("TORZEN_ADMIN_PASSWORD")); err != nil {
+		return err
+	}
+	log.Info("administrator created (nothing happens if the address already had an account)")
+	return nil
 }
 
 func serve(addr string, log *slog.Logger) error {
@@ -48,6 +112,31 @@ func serve(addr string, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	svc, store, err := buildAuth(ctx, log)
+	if err != nil {
+		return err
+	}
+	if store != nil {
+		defer store.Close()
+		go func() {
+			for t := time.NewTicker(time.Hour); ; {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+					if err := store.PurgeExpired(ctx, time.Now()); err != nil {
+						log.Error("purge expired", "error", err)
+					}
+				}
+			}
+		}()
+	} else {
+		log.Warn("TORZEN_DATABASE_URL is not set: accounts are disabled")
+	}
+
 	srv := &http.Server{
 		Addr: addr,
 		Handler: api.New(api.Config{
@@ -56,6 +145,8 @@ func serve(addr string, log *slog.Logger) error {
 			RatePerSecond:  float64(rate),
 			RateBurst:      int(burst),
 			TrustProxy:     os.Getenv("TORZEN_TRUST_PROXY") == "true",
+			Auth:           svc,
+			CookieSecure:   os.Getenv("TORZEN_COOKIE_SECURE") != "false",
 		}, log),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -63,11 +154,9 @@ func serve(addr string, log *slog.Logger) error {
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    32 << 10,
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
-	log.Info("listening", "addr", addr, "version", version)
+	log.Info("listening", "addr", addr, "version", version, "accounts", svc != nil)
 	select {
 	case err := <-errc:
 		return err

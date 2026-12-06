@@ -16,6 +16,17 @@ concurrency:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: torzen_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 4s --health-retries 10
+    env:
+      TORZEN_TEST_DATABASE_URL: postgres://postgres:ci-only-password@localhost:5432/torzen_test?sslmode=disable
     defaults:
       run:
         working-directory: backend
@@ -24,7 +35,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: stable
-          cache: false # no third-party modules yet
+          cache-dependency-path: backend/go.sum
       - name: Check formatting
         run: test -z "$(gofmt -l .)" || { gofmt -d .; exit 1; }
       - run: go vet ./...
@@ -70,6 +81,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Create environment file
+        run: |
+          printf 'TORZEN_DB_PASSWORD=%s\nTORZEN_COOKIE_SECURE=false\nTORZEN_DEV_MAIL_LOG=true\n' "$(openssl rand -hex 24)" > deploy/.env
       - name: Build images and start the stack
         run: docker compose -f deploy/docker-compose.yml up -d --build --wait
       - name: Smoke test
@@ -79,6 +93,12 @@ jobs:
           curl -fsS -H 'Content-Type: application/json' \
             -d '{"uri":"magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"}' \
             http://127.0.0.1:8080/api/v1/inspect/magnet | grep -q infoHashV1
+          # accounts: register, then a wrong login must be rejected
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+            -d '{"email":"ci@example.com","password":"correct horse battery"}' http://127.0.0.1:8080/api/v1/auth/register)" = 202
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+            -d '{"email":"ci@example.com","password":"wrong password!!"}' http://127.0.0.1:8080/api/v1/auth/login)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/v1/auth/session)" = 401
       - name: Logs
         if: failure()
         run: docker compose -f deploy/docker-compose.yml logs

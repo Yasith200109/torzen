@@ -3,6 +3,7 @@
 Requirements: Go 1.24 or newer (CI uses the current stable release), Node.js 22 or newer.
 
 ```sh
+# optional: TORZEN_TEST_DATABASE_URL=postgres://… enables the PostgreSQL store test
 cd backend && go test -race ./... && go run ./cmd/torzen-api
 cd frontend && npm install && npm run dev   # http://127.0.0.1:5173, proxies /api to :8080
 ```

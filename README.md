@@ -35,4 +35,4 @@ exist before any release that transfers or serves torrent content.
 
 ## License
 
-Not chosen yet. Until a `LICENSE` file is added, all rights are reserved.
+[MIT](LICENSE). Chosen as a default; it can change before the first release.
