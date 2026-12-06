@@ -1,16 +1,16 @@
 # Development
 
-Requirements: Go 1.24 or newer (CI uses the current stable release), Node.js 22 or newer.
+Requirements: Go 1.26 or newer, Node.js 22 or newer.
 
 ```sh
+# optional: TORZEN_TEST_DATABASE_URL=postgres://… enables the PostgreSQL store test
 cd backend && go test -race ./... && go run ./cmd/torzen-api
 cd frontend && npm install && npm run dev   # http://127.0.0.1:5173, proxies /api to :8080
 ```
 
 Frontend checks: `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
 
-No `package-lock.json` is committed yet. Commit the one from the first successful
-`npm install` (CI uploads it as `frontend-lockfile`) so builds become reproducible.
+`frontend/package-lock.json` is committed; CI installs with `npm ci`. Refresh it with `npm install` after changing dependencies.
 
 ## Branches and releases
 

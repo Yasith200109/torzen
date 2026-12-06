@@ -17,12 +17,44 @@ services:
       context: ..
       dockerfile: docker/backend.Dockerfile
     environment:
+      TORZEN_DATABASE_URL: postgres://torzen:${TORZEN_DB_PASSWORD:?set TORZEN_DB_PASSWORD in deploy/.env}@db:5432/torzen?sslmode=disable
+      TORZEN_PUBLIC_URL: ${TORZEN_PUBLIC_URL:-http://localhost:8080}
+      TORZEN_COOKIE_SECURE: ${TORZEN_COOKIE_SECURE:-true}
+      TORZEN_DEV_MAIL_LOG: ${TORZEN_DEV_MAIL_LOG:-false}
+      TORZEN_SMTP_ADDR: ${TORZEN_SMTP_ADDR:-}
+      TORZEN_SMTP_USER: ${TORZEN_SMTP_USER:-}
+      TORZEN_SMTP_PASSWORD: ${TORZEN_SMTP_PASSWORD:-}
+      TORZEN_SMTP_FROM: ${TORZEN_SMTP_FROM:-}
       TORZEN_TRUST_PROXY: "true"
       TORZEN_MAX_UPLOAD_BYTES: ${TORZEN_MAX_UPLOAD_BYTES:-4194304}
       TORZEN_RATE_PER_SECOND: ${TORZEN_RATE_PER_SECOND:-5}
       TORZEN_RATE_BURST: ${TORZEN_RATE_BURST:-20}
-    mem_limit: 256m
+    mem_limit: 384m
     pids_limit: 128
+    depends_on:
+      db: { condition: service_healthy }
+
+  db:
+    restart: unless-stopped
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: torzen
+      POSTGRES_DB: torzen
+      POSTGRES_PASSWORD: ${TORZEN_DB_PASSWORD:?set TORZEN_DB_PASSWORD in deploy/.env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U torzen -d torzen"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    mem_limit: 512m
 
   web:
     <<: *hardening
@@ -37,3 +69,6 @@ services:
     mem_limit: 128m
     depends_on:
       api: { condition: service_healthy }
+
+volumes:
+  pgdata:
