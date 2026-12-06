@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,7 +35,7 @@ func TestStore(t *testing.T) {
 	if err != nil || u.ID == "" || u.EmailVerified {
 		t.Fatalf("%+v %v", u, err)
 	}
-	if _, err := s.CreateUser(ctx, auth.NewUser{Email: "X" + email, PasswordHash: "h", Role: "user"}); !errors.Is(err, auth.ErrEmailTaken) {
+	if _, err := s.CreateUser(ctx, auth.NewUser{Email: strings.ToUpper(email), PasswordHash: "h", Role: "user"}); !errors.Is(err, auth.ErrEmailTaken) {
 		t.Fatalf("duplicate (case-insensitive): %v", err)
 	}
 	if got, err := s.UserByEmail(ctx, email); err != nil || got.ID != u.ID {

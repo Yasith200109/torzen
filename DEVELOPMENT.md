@@ -1,6 +1,6 @@
 # Development
 
-Requirements: Go 1.24 or newer (CI uses the current stable release), Node.js 22 or newer.
+Requirements: Go 1.26 or newer, Node.js 22 or newer.
 
 ```sh
 # optional: TORZEN_TEST_DATABASE_URL=postgres://… enables the PostgreSQL store test
