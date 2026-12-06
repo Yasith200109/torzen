@@ -5,7 +5,7 @@
 | 1 Repository and architecture | Written; repository not yet on GitHub |
 | 2 CI pipeline | Workflows written; never run |
 | 3 Frontend foundation | Started: one page, basic theme. No routing, toasts or component library |
-| 4 Authentication and database | Not started |
+| 4 Authentication and database | Design and SQL schema done and tested; Go code not started |
 | 5 Torrent engine | Not started (inspection only) |
 | 6 Torrent management UI | Not started |
 | 7 Streaming | Not started |
