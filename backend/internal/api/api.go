@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 
+	"torzen/backend/internal/auth"
 	"torzen/backend/internal/magnet"
 	"torzen/backend/internal/ratelimit"
 	"torzen/backend/internal/torrentfile"
@@ -24,6 +25,9 @@ type Config struct {
 	RateBurst      int
 	// TrustProxy makes X-Real-IP authoritative. Enable only behind the bundled Nginx.
 	TrustProxy bool
+	// Auth enables /api/v1/auth/*. When nil those routes are not served.
+	Auth         *auth.Service
+	CookieSecure bool
 }
 
 // New builds the HTTP handler.
@@ -103,6 +107,13 @@ func New(cfg Config, log *slog.Logger) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, t)
 	}))
+
+	if cfg.Auth != nil {
+		a := &authAPI{svc: cfg.Auth, log: log, secure: cfg.CookieSecure, trustProxy: cfg.TrustProxy,
+			ipLimiter:    ratelimit.New(0.5, 10, 50_000), // 10 burst, then one per 2 s
+			emailLimiter: ratelimit.New(1.0/12, 5, 50_000)}
+		a.register(mux)
+	}
 
 	return recoverer(log, securityHeaders(mux))
 }

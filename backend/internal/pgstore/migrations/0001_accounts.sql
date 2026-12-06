@@ -19,7 +19,6 @@ CREATE TABLE sessions (
     id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     token_hash  bytea NOT NULL UNIQUE CHECK (length(token_hash) = 32),
-    csrf_hash   bytea NOT NULL CHECK (length(csrf_hash) = 32),
     user_agent  text NOT NULL DEFAULT '' CHECK (length(user_agent) <= 300),
     created_at  timestamptz NOT NULL DEFAULT now(),
     last_seen_at timestamptz NOT NULL DEFAULT now(),

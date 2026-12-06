@@ -1,13 +1,13 @@
 # Accounts and sessions: design (phase 4)
 
-**Status: schema written and tested; Go code not started.** Decisions for review:
+**Status: backend implemented; web UI not started.**
 
 - **Passwords:** argon2id (`golang.org/x/crypto`, BSD-3). Stored as PHC strings so
   parameters can be raised later. Minimum length 10, no composition rules; max 128.
 - **Sessions:** server-side, opaque 256-bit random token in an `HttpOnly`, `Secure`,
   `SameSite=Lax` cookie. Only its SHA-256 is stored. 30-day absolute expiry, refreshed
   `last_seen_at`. Logout and "log out everywhere" delete rows.
-- **CSRF:** per-session token returned by `/api/v1/auth/session`, sent in
+- **CSRF:** per-session token derived as HMAC-SHA256 of the session token (nothing extra stored), returned by `/api/v1/auth/session`, sent in
   `X-CSRF-Token` on every state-changing request, compared in constant time.
 - **Email verification and password reset:** single-use hashed tokens, 1 hour (reset) and
   24 hours (verify). Needs an SMTP server; until configured, links are only logged in
@@ -20,8 +20,7 @@
   are deleted.
 - **Deletion:** soft-delete, then purge job removes user data and files; audit rows stay
   with `user_id` nulled.
-- **Migrations:** plain SQL files in `backend/migrations`, applied in order by a small
-  built-in runner (no extra dependency decision yet).
+- **Migrations:** plain SQL files embedded in the binary, applied in order at start-up under an advisory lock.
 - **OAuth:** deferred; the schema will gain an `identities` table when added.
 
 ## Test plan
